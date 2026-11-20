@@ -128,7 +128,7 @@ RSpec.describe ApplicationSetting, feature_category: :settings do
         block_jwt_for_reclaimed_paths: true,
         disabled_oauth_sign_in_sources: [],
         dns_rebinding_protection_enabled: Settings.gitlab['dns_rebinding_protection_enabled'],
-        discussions_resolve_limit: 120,
+        discussions_resolve_limit: 0,
         merge_requests_rebase_limit: 30,
         draft_notes_create_limit: 0,
         pages_domain_create_limit: 20,

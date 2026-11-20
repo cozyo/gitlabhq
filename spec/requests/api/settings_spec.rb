@@ -135,7 +135,7 @@ RSpec.describe API::Settings, 'Settings', :do_not_mock_admin_mode_setting, featu
       expect(json_response['pipeline_delete_limit_per_user_project']).to eq(400)
       expect(json_response['job_erase_limit_per_user_project']).to eq(400)
       expect(json_response['job_cancel_limit_per_user_project']).to eq(150)
-      expect(json_response['discussions_resolve_limit']).to eq(120)
+      expect(json_response['discussions_resolve_limit']).to eq(0)
       expect(json_response['merge_requests_create_limit']).to eq(0)
       expect(json_response['environment_delete_rows_limit_per_user']).to eq(20_000)
       expect(json_response['release_evidence_collections_limit_per_user']).to eq(10)

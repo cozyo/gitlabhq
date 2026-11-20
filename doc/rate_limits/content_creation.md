@@ -161,8 +161,7 @@ The rate limit:
 
 - Is applied independently per user.
 - Is not applied per IP address.
-- Defaults to `120`.
-- Can be set to `0` to disable the rate limit.
+- Defaults to `0`, which disables the rate limit. On GitLab.com, the limit is `120`.
 - Counts each resolve or unresolve request, including requests for a thread that is already
   resolved or unresolved.
   A GraphQL request with multiple mutations counts each mutation.

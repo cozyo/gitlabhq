@@ -376,7 +376,7 @@ module ApplicationSettingImplementation
         users_api_limit_gpg_keys: 120,
         users_api_limit_gpg_key: 120,
         group_hooks_create_limit: 10,
-        discussions_resolve_limit: 120,
+        discussions_resolve_limit: 0,
         merge_requests_create_limit: 0,
         merge_requests_rebase_limit: 30,
         draft_notes_create_limit: 0,

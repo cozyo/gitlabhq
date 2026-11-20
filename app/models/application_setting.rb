@@ -1698,7 +1698,7 @@ class ApplicationSetting < ApplicationRecord
       release_writes_limit_per_project: [:integer, { default: 300 }],
       release_writes_limit_per_user: [:integer, { default: 600 }],
       group_hooks_create_limit: [:integer, { default: 10 }],
-      discussions_resolve_limit: [:integer, { default: 120 }],
+      discussions_resolve_limit: [:integer, { default: 0 }],
       merge_requests_create_limit: [:integer, { default: 0 }],
       environment_delete_rows_limit_per_user: [:integer, { default: 20_000 }],
       feature_flag_user_list_write_bytes_limit_per_user: [:integer, { default: 16.megabytes }],

@@ -406,7 +406,7 @@ Example response:
   "gitlab_shell_operation_per_actor_limit": 6000,
   "git_push_per_project_limit": 600,
   "group_hooks_create_limit": 10,
-  "discussions_resolve_limit": 120,
+  "discussions_resolve_limit": 0,
   "merge_requests_create_limit": 0,
   "environment_delete_rows_limit_per_user": 20000,
   "feature_flag_user_list_write_bytes_limit_per_user": 16777216,
@@ -714,7 +714,7 @@ to configure other related settings. These requirements are in the `Required` co
 | `disable_personal_access_tokens`         | boolean          | no                                   | Disable personal access tokens. GitLab Self-Managed, Premium and Ultimate only. There is no method available to enable a personal access token that's been disabled through the API. This is a [known issue](https://gitlab.com/gitlab-org/gitlab/-/issues/399233). For more information about available workarounds, see [Workaround](https://gitlab.com/gitlab-org/gitlab/-/issues/399233#workaround).     |
 | `block_jwt_for_reclaimed_paths`          | boolean          | no                                   | Block CI/CD JWT and OIDC token generation for projects that have reclaimed a previously used namespace path. Default is `true` (restriction active). Disable only if you understand and accept the namespace-reclamation authentication bypass risk. GitLab Self-Managed, GitLab Dedicated only. |
 | `disabled_oauth_sign_in_sources`         | array of strings | no                                   | Disabled OAuth sign-in sources. |
-| `discussions_resolve_limit`              | integer          | no                                   | Maximum number of thread resolve and unresolve requests per minute for each user. Default: `120`. Set to `0` to disable the rate limit. See [Thread resolution](../rate_limits/content_creation.md#thread-resolution). [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/606720) in GitLab 19.6. |
+| `discussions_resolve_limit`              | integer          | no                                   | Maximum number of thread resolve and unresolve requests per minute for each user. Default: `0`, which disables the rate limit. See [Thread resolution](../rate_limits/content_creation.md#thread-resolution). [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/606720) in GitLab 19.6. |
 | `draft_notes_create_limit`               | integer          | no                                   | Maximum number of draft note create requests per minute for each user. Default: `0`, which disables the rate limit. See [Draft note creation](../rate_limits/content_creation.md#draft-note-creation). [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/636471) in GitLab 19.6. |
 | `disable_password_authentication_for_users_with_sso_identities` | boolean | no                     | Disable password authentication in the web interface for users with an SSO identity. This does not affect Git operations over HTTP(S). Default is `false`. |
 | `dns_rebinding_protection_enabled`       | boolean          | no                                   | Enforce DNS-rebinding attack protection. |

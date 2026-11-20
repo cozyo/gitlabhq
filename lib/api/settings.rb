@@ -92,7 +92,7 @@ module API
       optional :disable_admin_oauth_scopes, type: Boolean, desc: 'Stop administrators from connecting to non-trusted OAuth applications.'
       optional :disable_feed_token, type: Boolean, desc: 'Disable display of RSS/Atom and Calendar `feed_tokens`'
       optional :disabled_oauth_sign_in_sources, type: Array[String], coerce_with: Validations::Types::CommaSeparatedToArray.coerce, desc: 'OAuth sign-in sources to disable.'
-      optional :discussions_resolve_limit, type: Integer, desc: 'Maximum number of thread resolve and unresolve requests per minute for each user. Default: `120`. Set to `0` to disable the rate limit. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/606720) in GitLab 19.6.'
+      optional :discussions_resolve_limit, type: Integer, desc: 'Maximum number of thread resolve and unresolve requests per minute for each user. Default: `0`, which disables the rate limit. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/606720) in GitLab 19.6.'
       optional :draft_notes_create_limit, type: Integer, desc: 'Maximum number of draft note create requests per minute for each user. Default: `0`, which disables the rate limit. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/636471) in GitLab 19.6.'
       optional :domain_denylist_enabled, type: Boolean, desc: 'If `true`, enables the domain denylist for sign-ups. Requires `domain_denylist`.'
       optional :domain_denylist, type: Array[String], coerce_with: Validations::Types::CommaSeparatedToArray.coerce, desc: 'Users with e-mail addresses that match these domain(s) will NOT be able to sign-up. Wildcards allowed. Enter multiple entries on separate lines. Ex: domain.com, *.domain.com'

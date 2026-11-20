@@ -115226,8 +115226,7 @@ components:
         discussions_resolve_limit:
           type: integer
           description: 'Maximum number of thread resolve and unresolve requests per
-            minute for each user. Default: `120`. Set to `0` to disable the rate limit.
-            [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/606720)
+            minute for each user. Default: `0`, which disables the rate limit. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/606720)
             in GitLab 19.6.'
           nullable: true
         draft_notes_create_limit:
