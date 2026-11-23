@@ -244,11 +244,11 @@ module Gitlab
         over == 0 && multiple > 1 && (multiple & (multiple - 1)) == 0
       end
 
-      # The counting bucket by value, not only the characteristic names: the names
-      # alone cannot say which client was blocked. Taken from the same facts the
-      # rules matched on, so it is the bucket labkit counted.
+      # The bucket labkit counted, stringified as labkit keys it: a query param such
+      # as aid can parse to a Hash or an Array, and Elasticsearch drops a line whose
+      # field shape differs from the index mapping.
       def counted_by(rule, context)
-        rule.characteristics.index_with { |characteristic| context[characteristic] }
+        rule.characteristics.index_with { |characteristic| context[characteristic]&.to_s }
       end
 
       # The RateLimit-Name for a rule: the backing throttle's name (Entry#name), not

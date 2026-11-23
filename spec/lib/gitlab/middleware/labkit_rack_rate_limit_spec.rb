@@ -312,6 +312,33 @@ RSpec.describe Gitlab::Middleware::LabkitRackRateLimit, feature_category: :rate_
           end
         end
 
+        context 'when the rule counts by a query param' do
+          using RSpec::Parameterized::TableSyntax
+
+          let(:rule) do
+            instance_double(
+              Labkit::RateLimit::Rule, name: 'product_analytics_collector', action: :limit,
+              characteristics: [:aid]
+            )
+          end
+
+          where(:query, :logged_aid) do
+            'aid=abc'         | 'abc'
+            'aid[x]=1'        | { 'x' => '1' }.to_s
+            'aid[]=1&aid[]=2' | %w[1 2].to_s
+          end
+
+          with_them do
+            it 'logs the value as the string labkit counts by', :request_store do
+              expect(Gitlab::AuthLogger).to receive(:error) do |payload|
+                expect(payload[:counted_by]).to eq(aid: logged_aid)
+              end
+
+              middleware.call(Rack::MockRequest.env_for("/some/path?#{query}", 'REMOTE_ADDR' => '1.2.3.4'))
+            end
+          end
+        end
+
         # The conditions differ in shape from rule to rule, and Elasticsearch drops a line
         # whose field shape differs from the index mapping. The rule name finds them.
         it 'does not log the match conditions', :request_store do
