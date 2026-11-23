@@ -17,6 +17,7 @@ RSpec/SpecFilePathFormat:
     - 'spec/lib/error_tracking/sentry_client/event_spec.rb'
     - 'spec/lib/gitlab/import_export/import_export_spec.rb'
     - 'spec/lib/gitlab/mail_room/mail_room_spec.rb'
+    - 'spec/migrations/20261106101405_drop_ai_events_counts_spec.rb'
     - 'spec/requests/api/ci/runner/jobs_artifacts_spec.rb'
     - 'spec/requests/api/ci/runner/jobs_put_spec.rb'
     - 'spec/requests/api/ci/runner/jobs_request_post_spec.rb'

@@ -4,7 +4,7 @@ class RemoveFkAiEventsCountsToOrganizations < Gitlab::Database::Migration[2.4]
   include Gitlab::Database::PartitioningMigrationHelpers::ForeignKeyHelpers
 
   disable_ddl_transaction!
-  milestone '19.7'
+  milestone '19.6'
 
   SOURCE_TABLE_NAME = :ai_events_counts
   TARGET_TABLE_NAME = :organizations
