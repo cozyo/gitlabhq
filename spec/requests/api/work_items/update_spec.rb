@@ -468,6 +468,22 @@ RSpec.describe API::WorkItems::Update, feature_category: :portfolio_management d
       end
     end
 
+    context 'when a granular token sends a project_id for the project in its boundary' do
+      let_it_be(:project_outside_path) { create(:project, :private, reporters: user) }
+
+      it_behaves_like 'work item route checking the token boundary against the path', :update_work_item do
+        let(:token_owner) { user }
+        let(:container_outside_path) { project_outside_path }
+        let(:work_item_in_path) { work_item }
+        let(:request_with_container_param) do
+          ->(pat) do
+            patch api(api_request_path, personal_access_token: pat),
+              params: { project_id: project_outside_path.id, title: 'Renamed through another boundary' }
+          end
+        end
+      end
+    end
+
     it 'supports URL-encoded project full paths' do
       patch api("/projects/#{CGI.escape(project.full_path)}/-/work_items/#{work_item.iid}", user),
         params: { title: 'URL encoded path update' }

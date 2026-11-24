@@ -14,6 +14,32 @@ RSpec.describe 'Work item REST endpoints enforcing job token policies', feature_
     let(:job_token_path) { ->(target) { "/projects/#{target.id}/-/work_items" } }
 
     it_behaves_like 'a work item endpoint enforcing job token policies'
+
+    context 'when the request sends a project_id for a project outside the allowlist' do
+      # The pipeline user can read this project, so only the job token allowlist should keep it out.
+      let_it_be(:readable_project_outside_allowlist) { create(:project, :private, developers: user) }
+      let_it_be(:work_item_outside_allowlist) do
+        create(:work_item, :issue, project: readable_project_outside_allowlist)
+      end
+
+      let(:job_from_allowlisted_project) { create(:ci_build, :running, user: user) }
+
+      before do
+        # Lets the job's project read `project` only, as an allowlist entry does in production.
+        create(:ci_job_token_project_scope_link, source_project: project,
+          target_project: job_from_allowlisted_project.project, direction: :inbound,
+          job_token_policies: [:read_work_items])
+      end
+
+      it 'lists only the work items of the project in the path', :aggregate_failures do
+        get api("/projects/#{project.id}/-/work_items"),
+          params: { job_token: job_from_allowlisted_project.token, project_id: readable_project_outside_allowlist.id }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to contain_exactly(work_item.id)
+        expect(json_response.pluck('id')).not_to include(work_item_outside_allowlist.id)
+      end
+    end
   end
 
   describe 'GET show (project scope)' do

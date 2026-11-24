@@ -89199,7 +89199,7 @@ msgstr ""
 msgid "Suggestions accepted"
 msgstr ""
 
-msgid "Suggestions are not applicable as one or more suggestions were not found."
+msgid "Suggestions are not applicable as one or more suggestions were not found on this merge request."
 msgstr ""
 
 msgid "Suggestions are not applicable as their lines cannot overlap."
