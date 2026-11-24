@@ -486,6 +486,60 @@ RSpec.describe API::WorkItems::Update, feature_category: :portfolio_management d
       end
     end
 
+    context 'when create_note_email is requested' do
+      # Only `fields`: PATCH accepts a request with nothing to change (work_items_update_params has no
+      # at_least_one_of), so a token could read the address without making any edit.
+      let(:fields_only_params) { { fields: 'id,create_note_email' } }
+
+      # The address only renders when incoming email is enabled with a %{key} placeholder;
+      # without this, every example would get nil and the negative ones would pass without the fix.
+      before do
+        stub_incoming_email_setting(enabled: true, address: 'incoming+%{key}@example.com')
+      end
+
+      it 'renders the address for an api-scoped token' do
+        patch api(api_request_path, user), params: fields_only_params
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['create_note_email']).to include(user.incoming_email_token)
+      end
+
+      it 'renders the address for a granular token that can add comments' do
+        update_and_comment_pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+          permissions: %i[update_work_item create_issue_note].map do |permission|
+            ::Authz::PermissionGroups::Assignable.for_permission(permission).first.name
+          end)
+
+        patch api(api_request_path, personal_access_token: update_and_comment_pat), params: fields_only_params
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['create_note_email']).to include(user.incoming_email_token)
+      end
+
+      # The address embeds the user's incoming email token, which an ai_workflows-only token must not obtain.
+      it 'does not render the address for an ai_workflows-only token', :aggregate_failures do
+        oauth_token = create(:oauth_access_token, user: user, scopes: [:ai_workflows])
+
+        patch api(api_request_path, oauth_access_token: oauth_token), params: fields_only_params
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['create_note_email']).to be_nil
+        expect(response.body).not_to include(user.incoming_email_token)
+      end
+
+      # Sending email creates notes, so a token without create_issue_note must not obtain the address.
+      it 'does not render the address for a granular token without create_issue_note', :aggregate_failures do
+        update_only_pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+          permissions: [::Authz::PermissionGroups::Assignable.for_permission(:update_work_item).first.name])
+
+        patch api(api_request_path, personal_access_token: update_only_pat), params: fields_only_params
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['create_note_email']).to be_nil
+        expect(response.body).not_to include(user.incoming_email_token)
+      end
+    end
+
     context 'with add_label_ids limit validation' do
       it 'returns 400 when more than 30 label IDs are provided' do
         patch api(api_request_path, user), params: {
