@@ -49,6 +49,7 @@ module API
     end
     route_setting :authorization, permissions: :read_metadata, boundary_type: :instance
     get '/metadata' do
+      header 'X-GitLab-CE-Pilot-Revision', Gitlab.revision
       run_metadata_query
     end
 

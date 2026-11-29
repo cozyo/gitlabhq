@@ -1,0 +1,50 @@
+name: Package GitLab CE pilot
+
+on:
+  push:
+    branches: [codex/gitlab-ce-pilot-19-6-2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/codex/gitlab-ce-pilot-19-6-2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BASE_IMAGE: docker.io/gitlab/gitlab-ce@sha256:926ff73d53698c1e3724e65a8be5cc980bd18104f87db6d8d461c6f7a84d7bba
+    steps:
+      - name: Check out the selected commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /.github/gitlab-ce-pilot/
+            /lib/api/metadata.rb
+          sparse-checkout-cone-mode: false
+
+      - name: Package the Linux amd64 image
+        run: |
+          set -euo pipefail
+          context=$(mktemp -d)
+          bash .github/gitlab-ce-pilot/prepare-overlay.sh "$context"
+          docker buildx create --name gitlab-ce-pilot --driver docker-container --use
+          docker buildx build --platform linux/amd64 --provenance=false \
+            --build-arg "BASE_IMAGE=$BASE_IMAGE" \
+            --build-arg "SOURCE_COMMIT=$GITHUB_SHA" \
+            --output "type=oci,dest=$RUNNER_TEMP/gitlab-ce-pilot.tar" \
+            --metadata-file "$RUNNER_TEMP/gitlab-ce-pilot-metadata.json" \
+            --tag "gitlab-ce-pilot:$GITHUB_SHA" "$context"
+
+      - name: Upload the pilot image
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gitlab-ce-pilot-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/gitlab-ce-pilot.tar
+            ${{ runner.temp }}/gitlab-ce-pilot-metadata.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
