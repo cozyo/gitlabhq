@@ -2,7 +2,7 @@ name: Package GitLab CE pilot
 
 on:
   push:
-    branches: [codex/gitlab-ce-pilot-19-6-2]
+    branches: [codex/gitlab-ce-release-19-6-2]
   workflow_dispatch:
 
 permissions:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   package:
-    if: github.ref == 'refs/heads/codex/gitlab-ce-pilot-19-6-2'
+    if: github.ref == 'refs/heads/codex/gitlab-ce-release-19-6-2'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -23,11 +23,13 @@ jobs:
           sparse-checkout: |
             /.github/gitlab-ce-pilot/
             /lib/api/metadata.rb
+            /VERSION
           sparse-checkout-cone-mode: false
 
       - name: Package the Linux amd64 image
         run: |
           set -euo pipefail
+          test "$(cat VERSION)" = "19.6.2"
           context=$(mktemp -d)
           bash .github/gitlab-ce-pilot/prepare-overlay.sh "$context"
           docker buildx create --name gitlab-ce-pilot --driver docker-container --use
