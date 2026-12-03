@@ -244,6 +244,8 @@ module Gitlab
         when AccessTokenValidationService::IMPERSONATION_DISABLED
           save_auth_failure_in_application_context(access_token, :impersonation_disabled, scopes) if save_auth_context
           raise ImpersonationDisabled
+        when AccessTokenValidationService::INVALID_SOURCE
+          raise UnauthorizedError
         end
 
         clear_auth_failure_in_application_context(save_auth_context)

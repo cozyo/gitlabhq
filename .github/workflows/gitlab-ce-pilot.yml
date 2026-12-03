@@ -22,7 +22,13 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             /.github/gitlab-ce-pilot/
+            /app/services/access_token_validation_service.rb
+            /lib/api/helpers/authentication.rb
             /lib/api/metadata.rb
+            /lib/gitlab/api_authentication/token_resolver.rb
+            /lib/gitlab/auth.rb
+            /lib/gitlab/auth/auth_finders.rb
+            /lib/gitlab/auth/console_token_source.rb
             /VERSION
           sparse-checkout-cone-mode: false
 

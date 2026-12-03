@@ -24,8 +24,9 @@ module Gitlab
 
       UsernameAndPassword = ::Gitlab::APIAuthentication::TokenLocator::UsernameAndPassword
 
-      def initialize(token_type)
+      def initialize(token_type, request: nil)
         @token_type = token_type
+        @request = request
         validate!
       end
 
@@ -44,7 +45,7 @@ module Gitlab
       # See https://gitlab.com/gitlab-org/gitlab/-/issues/246569
 
       def resolve(raw)
-        case @token_type
+        token = case @token_type
         when :personal_access_token
           resolve_personal_access_token(raw)
         when :job_token
@@ -66,6 +67,12 @@ module Gitlab
         when :oauth_token
           resolve_oauth_token(raw)
         end
+
+        unless ::Gitlab::Auth::ConsoleTokenSource.allowed?(token, request: @request)
+          raise ::Gitlab::Auth::UnauthorizedError
+        end
+
+        token
       end
 
       private

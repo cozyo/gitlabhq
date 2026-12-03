@@ -7,6 +7,7 @@ class AccessTokenValidationService
   REVOKED = :revoked
   INSUFFICIENT_SCOPE = :insufficient_scope
   IMPERSONATION_DISABLED = :impersonation_disabled
+  INVALID_SOURCE = :invalid_source
 
   attr_reader :token, :request
 
@@ -21,6 +22,9 @@ class AccessTokenValidationService
 
     elsif token.revoked?
       REVOKED
+
+    elsif !Gitlab::Auth::ConsoleTokenSource.allowed?(token, request: request)
+      INVALID_SOURCE
 
     elsif !token.try(:granular?) && !self.include_any_scope?(scopes)
       INSUFFICIENT_SCOPE

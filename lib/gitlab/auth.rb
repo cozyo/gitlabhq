@@ -314,6 +314,7 @@ module Gitlab
         token = PersonalAccessTokensFinder.new(finder_options).find_by_token(password)
 
         return unless token
+        return unless ConsoleTokenSource.allowed?(token)
 
         return unless valid_scoped_token?(token, all_available_scopes)
 

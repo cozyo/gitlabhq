@@ -74,7 +74,8 @@ module API
           def find_token_from_raw_credentials(token_types, raw)
             token_types.each do |token_type|
               # Resolve a token from the raw credentials
-              token = ::Gitlab::APIAuthentication::TokenResolver.new(token_type).resolve(raw)
+              resolver = ::Gitlab::APIAuthentication::TokenResolver.new(token_type, request: current_request)
+              token = resolver.resolve(raw)
               return token if token
             end
 
