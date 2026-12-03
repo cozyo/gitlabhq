@@ -39,12 +39,18 @@ jobs:
           context=$(mktemp -d)
           bash .github/gitlab-ce-pilot/prepare-overlay.sh "$context"
           docker buildx create --name gitlab-ce-pilot --driver docker-container --use
+          image="gitlab-ce-pilot:$GITHUB_SHA"
+          docker buildx build --platform linux/amd64 --provenance=false \
+            --build-arg "BASE_IMAGE=$BASE_IMAGE" \
+            --build-arg "SOURCE_COMMIT=$GITHUB_SHA" \
+            --load --tag "$image" "$context"
+          bash .github/gitlab-ce-pilot/check-runtime.sh "$image" "$GITHUB_SHA"
           docker buildx build --platform linux/amd64 --provenance=false \
             --build-arg "BASE_IMAGE=$BASE_IMAGE" \
             --build-arg "SOURCE_COMMIT=$GITHUB_SHA" \
             --output "type=oci,dest=$RUNNER_TEMP/gitlab-ce-pilot.tar" \
             --metadata-file "$RUNNER_TEMP/gitlab-ce-pilot-metadata.json" \
-            --tag "gitlab-ce-pilot:$GITHUB_SHA" "$context"
+            --tag "$image" "$context"
 
       - name: Upload the pilot image
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
